@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SEO Blog Generator</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>SEO Blog</h1>
+      </div>
+      <nav class="sidebar-nav">
+        <button class="nav-btn active" data-page="generate">
+          <span class="nav-icon">&#9998;</span>
+          콘텐츠 생성
+        </button>
+        <button class="nav-btn" data-page="history">
+          <span class="nav-icon">&#128196;</span>
+          생성 이력
+        </button>
+        <button class="nav-btn" data-page="debug">
+          <span class="nav-icon">&#128270;</span>
+          디버그
+        </button>
+        <button class="nav-btn" data-page="settings">
+          <span class="nav-icon">&#9881;</span>
+          설정
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="api-status" id="apiStatus">
+          <span class="status-dot offline"></span>
+          API 키 미설정
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- Generate Page -->
+      <section class="page active" id="page-generate">
+        <div class="page-header">
+          <h2>SEO 블로그 콘텐츠 생성</h2>
+          <p class="page-desc">키워드를 입력하면 SEO에 최적화된 블로그 글을 자동으로 생성합니다.</p>
+        </div>
+        <div class="generate-form">
+          <div class="form-group">
+            <label for="keyword">키워드 <span class="required">*</span></label>
+            <input type="text" id="keyword" placeholder="예: 디지털 마케팅 전략" />
+          </div>
+          <div class="form-group">
+            <label for="additionalPrompt">추가 지시사항 (선택)</label>
+            <textarea id="additionalPrompt" rows="3" placeholder="예: 초보자를 위한 가이드 형식으로 작성해주세요"></textarea>
+          </div>
+          <button class="btn btn-primary btn-generate" id="generateBtn" onclick="handleGenerate()">
+            콘텐츠 생성
+          </button>
+        </div>
+
+        <!-- Loading -->
+        <div class="loading hidden" id="generateLoading">
+          <div class="spinner"></div>
+          <div class="progress-steps">
+            <div class="progress-step" id="step-searching" data-step="searching">
+              <div class="step-indicator"></div>
+              <span>경쟁 페이지 검색</span>
+            </div>
+            <div class="progress-step" id="step-fetching" data-step="fetching">
+              <div class="step-indicator"></div>
+              <span>페이지 내용 수집</span>
+            </div>
+            <div class="progress-step" id="step-analyzing" data-step="analyzing">
+              <div class="step-indicator"></div>
+              <span>경쟁 분석</span>
+            </div>
+            <div class="progress-step" id="step-generating" data-step="generating">
+              <div class="step-indicator"></div>
+              <span>콘텐츠 생성</span>
+            </div>
+          </div>
+          <p id="progressText">준비 중...</p>
+        </div>
+
+        <!-- Streaming Preview -->
+        <div class="stream-preview hidden" id="streamPreview">
+          <div class="stream-preview-header">
+            <span class="stream-label">실시간 생성 중...</span>
+            <span class="stream-cursor"></span>
+          </div>
+          <pre class="stream-body" id="streamBody"></pre>
+        </div>
+
+        <!-- Result Preview -->
+        <div class="result-preview hidden" id="resultPreview">
+          <div class="result-header">
+            <h3>생성 결과</h3>
+            <div class="result-actions">
+              <button class="btn btn-sm" onclick="copyContent()">복사</button>
+              <button class="btn btn-sm btn-primary" onclick="viewDetail(currentContentId)">상세 보기</button>
+            </div>
+          </div>
+          <div class="result-body">
+            <h4 id="resultTitle"></h4>
+            <div id="resultBody" class="markdown-body"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- History Page -->
+      <section class="page" id="page-history">
+        <div class="page-header">
+          <h2>생성 이력</h2>
+          <p class="page-desc">이전에 생성한 콘텐츠 목록입니다.</p>
+        </div>
+        <div class="content-list" id="contentList"></div>
+        <div class="pagination" id="pagination"></div>
+        <div class="empty-state hidden" id="emptyState">
+          <p>아직 생성된 콘텐츠가 없습니다.</p>
+          <button class="btn btn-primary" onclick="navigateTo('generate')">첫 콘텐츠 생성하기</button>
+        </div>
+      </section>
+
+      <!-- Detail Page -->
+      <section class="page" id="page-detail">
+        <div class="page-header">
+          <button class="btn btn-back" onclick="navigateTo('history')">← 목록으로</button>
+        </div>
+        <div class="detail-content" id="detailContent"></div>
+        <div class="feedback-section" id="feedbackSection"></div>
+      </section>
+
+      <!-- Debug Page -->
+      <section class="page" id="page-debug">
+        <div class="page-header">
+          <h2>디버그</h2>
+          <p class="page-desc">각 파이프라인 단계를 개별적으로 테스트합니다.</p>
+        </div>
+        <div class="debug-panel">
+          <div class="form-group">
+            <label for="debugKeyword">테스트 키워드</label>
+            <input type="text" id="debugKeyword" placeholder="예: 디지털 마케팅" />
+          </div>
+
+          <div class="debug-actions">
+            <button class="btn btn-primary" onclick="debugSearch()">1. 검색 테스트</button>
+            <button class="btn btn-primary" onclick="debugFetch()">2. 페이지 수집 테스트</button>
+            <button class="btn btn-primary" onclick="debugAnalyze()">3. 경쟁 분석 테스트</button>
+          </div>
+
+          <div class="debug-result" id="debugResult">
+            <pre id="debugOutput">결과가 여기에 표시됩니다...</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings Page -->
+      <section class="page" id="page-settings">
+        <div class="page-header">
+          <h2>설정</h2>
+          <p class="page-desc">API 키 및 앱 설정을 관리합니다.</p>
+        </div>
+        <div class="settings-form">
+          <div class="form-group">
+            <label for="apiKeyInput">Google Gemini API 키</label>
+            <div id="currentKeyInfo" class="current-key-info hidden">
+              <span id="currentKeyText"></span>
+              <button class="btn-toggle-key" onclick="toggleKeyVisibility()">보기</button>
+            </div>
+            <div class="input-group">
+              <input type="password" id="apiKeyInput" placeholder="API 키를 입력하세요" />
+              <button class="btn btn-primary" onclick="handleSetApiKey()">저장</button>
+            </div>
+            <p class="form-help">
+              API 키는 <a href="#" onclick="openExternal('https://aistudio.google.com/apikey')">Google AI Studio</a>에서 발급받을 수 있습니다.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script src="main.js"></script>
+</body>
+</html>
