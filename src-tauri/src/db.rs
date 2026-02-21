@@ -15,6 +15,7 @@ impl Database {
             conn: Mutex::new(conn),
         };
         db.init_tables()?;
+        db.migrate()?;
         Ok(db)
     }
 
@@ -24,6 +25,7 @@ impl Database {
             "CREATE TABLE IF NOT EXISTS contents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 keyword TEXT NOT NULL,
+                promotion TEXT,
                 title TEXT NOT NULL,
                 body TEXT NOT NULL,
                 model TEXT NOT NULL DEFAULT 'gemini-2.0-flash',
@@ -45,33 +47,48 @@ impl Database {
         Ok(())
     }
 
+    fn migrate(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        // Add promotion column if it doesn't exist (migration for existing DBs)
+        let has_promotion: bool = conn
+            .prepare("SELECT promotion FROM contents LIMIT 0")
+            .is_ok();
+        if !has_promotion {
+            conn.execute_batch("ALTER TABLE contents ADD COLUMN promotion TEXT;")
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
     pub fn insert_content(
         &self,
         keyword: &str,
+        promotion: Option<&str>,
         title: &str,
         body: &str,
         model: &str,
     ) -> Result<Content, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
-            "INSERT INTO contents (keyword, title, body, model) VALUES (?1, ?2, ?3, ?4)",
-            params![keyword, title, body, model],
+            "INSERT INTO contents (keyword, promotion, title, body, model) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![keyword, promotion, title, body, model],
         )
         .map_err(|e| e.to_string())?;
 
         let id = conn.last_insert_rowid();
         let mut stmt = conn
-            .prepare("SELECT id, keyword, title, body, model, created_at FROM contents WHERE id = ?1")
+            .prepare("SELECT id, keyword, promotion, title, body, model, created_at FROM contents WHERE id = ?1")
             .map_err(|e| e.to_string())?;
 
         stmt.query_row(params![id], |row| {
             Ok(Content {
                 id: row.get(0)?,
                 keyword: row.get(1)?,
-                title: row.get(2)?,
-                body: row.get(3)?,
-                model: row.get(4)?,
-                created_at: row.get(5)?,
+                promotion: row.get(2)?,
+                title: row.get(3)?,
+                body: row.get(4)?,
+                model: row.get(5)?,
+                created_at: row.get(6)?,
             })
         })
         .map_err(|e| e.to_string())
@@ -87,7 +104,7 @@ impl Database {
 
         let mut stmt = conn
             .prepare(
-                "SELECT id, keyword, title, body, model, created_at FROM contents ORDER BY created_at DESC LIMIT ?1 OFFSET ?2",
+                "SELECT id, keyword, promotion, title, body, model, created_at FROM contents ORDER BY created_at DESC LIMIT ?1 OFFSET ?2",
             )
             .map_err(|e| e.to_string())?;
 
@@ -96,10 +113,11 @@ impl Database {
                 Ok(Content {
                     id: row.get(0)?,
                     keyword: row.get(1)?,
-                    title: row.get(2)?,
-                    body: row.get(3)?,
-                    model: row.get(4)?,
-                    created_at: row.get(5)?,
+                    promotion: row.get(2)?,
+                    title: row.get(3)?,
+                    body: row.get(4)?,
+                    model: row.get(5)?,
+                    created_at: row.get(6)?,
                 })
             })
             .map_err(|e| e.to_string())?
@@ -119,16 +137,17 @@ impl Database {
 
         let content = conn
             .query_row(
-                "SELECT id, keyword, title, body, model, created_at FROM contents WHERE id = ?1",
+                "SELECT id, keyword, promotion, title, body, model, created_at FROM contents WHERE id = ?1",
                 params![id],
                 |row| {
                     Ok(Content {
                         id: row.get(0)?,
                         keyword: row.get(1)?,
-                        title: row.get(2)?,
-                        body: row.get(3)?,
-                        model: row.get(4)?,
-                        created_at: row.get(5)?,
+                        promotion: row.get(2)?,
+                        title: row.get(3)?,
+                        body: row.get(4)?,
+                        model: row.get(5)?,
+                        created_at: row.get(6)?,
                     })
                 },
             )
@@ -209,6 +228,60 @@ impl Database {
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
+    }
+
+    pub fn get_feedback_for_keyword(&self, keyword: &str, limit: i64) -> Result<Vec<(bool, Option<String>)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT f.is_positive, f.comment
+                 FROM feedbacks f
+                 JOIN contents c ON f.content_id = c.id
+                 WHERE LOWER(c.keyword) = LOWER(?1)
+                 ORDER BY
+                   CASE WHEN f.comment IS NOT NULL AND f.comment != '' THEN 0 ELSE 1 END,
+                   CASE WHEN f.is_positive = 0 THEN 0 ELSE 1 END,
+                   f.created_at DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+
+        let results = stmt
+            .query_map(params![keyword, limit], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        Ok(results)
+    }
+
+    pub fn get_feedback_for_other_keywords(&self, keyword: &str, limit: i64) -> Result<Vec<(bool, Option<String>)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT f.is_positive, f.comment
+                 FROM feedbacks f
+                 JOIN contents c ON f.content_id = c.id
+                 WHERE LOWER(c.keyword) != LOWER(?1)
+                   AND f.comment IS NOT NULL AND f.comment != ''
+                 ORDER BY
+                   CASE WHEN f.is_positive = 0 THEN 0 ELSE 1 END,
+                   f.created_at DESC
+                 LIMIT ?2",
+            )
+            .map_err(|e| e.to_string())?;
+
+        let results = stmt
+            .query_map(params![keyword, limit], |row| {
+                Ok((row.get::<_, bool>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+
+        Ok(results)
     }
 
     pub fn delete_content(&self, id: i64) -> Result<(), String> {

@@ -137,7 +137,14 @@ async function handleGenerate() {
     return;
   }
 
+  const promotionContent = document.getElementById('promotionContent').value.trim() || null;
+  if (!promotionContent) {
+    showToast('홍보할 서비스/제품 정보를 입력해주세요.', 'error');
+    return;
+  }
+
   const additionalPrompt = document.getElementById('additionalPrompt').value.trim() || null;
+  const includeImages = document.getElementById('includeImages').checked;
   const btn = document.getElementById('generateBtn');
   const loading = document.getElementById('generateLoading');
   const preview = document.getElementById('resultPreview');
@@ -148,11 +155,13 @@ async function handleGenerate() {
   resetProgressSteps();
 
   try {
-    console.log(`[생성 시작] 키워드: "${keyword}", 추가 프롬프트: ${additionalPrompt ? `"${additionalPrompt}"` : '없음'}`);
+    console.log(`[생성 시작] 키워드: "${keyword}", 홍보: "${promotionContent}", 추가 프롬프트: ${additionalPrompt ? `"${additionalPrompt}"` : '없음'}`);
     const startTime = performance.now();
     const content = await invoke('generate_content', {
       keyword,
+      promotionContent,
       additionalPrompt,
+      includeImages,
     });
     console.log(`[생성 완료] ${((performance.now() - startTime) / 1000).toFixed(1)}초 소요, 제목: "${content.title}"`);
 
@@ -254,6 +263,7 @@ async function viewDetail(id) {
       <h3 class="detail-title">${escapeHtml(data.title)}</h3>
       <div class="detail-meta">
         <span>키워드: <strong>${escapeHtml(data.keyword)}</strong></span>
+        ${data.promotion ? `<span>홍보: <strong>${escapeHtml(data.promotion)}</strong></span>` : ''}
         <span>모델: ${data.model}</span>
         <span>${formatDate(data.created_at)}</span>
       </div>
@@ -466,6 +476,9 @@ function renderMarkdown(text) {
   html = html.replace(/(<\/ul>)\s*<\/p>/g, '$1');
   html = html.replace(/<p>\s*(<blockquote>)/g, '$1');
   html = html.replace(/(<\/blockquote>)\s*<\/p>/g, '$1');
+
+  // Image placeholders [이미지:prompt]
+  html = html.replace(/\[이미지:([^\]]+)\]/g, '<div class="image-placeholder"><span class="image-placeholder-icon">&#128247;</span><span class="image-placeholder-text">$1</span></div>');
 
   // HTML comments (meta description)
   html = html.replace(/&lt;!-- meta: (.+?) --&gt;/g, '<div class="meta-desc" style="background:#f0f9ff;padding:12px;border-radius:6px;margin-bottom:16px;font-size:13px;color:#475569;"><strong>Meta Description:</strong> $1</div>');

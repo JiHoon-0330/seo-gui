@@ -53,8 +53,23 @@
             <input type="text" id="keyword" placeholder="예: 디지털 마케팅 전략" />
           </div>
           <div class="form-group">
+            <label for="promotionContent">홍보할 서비스/제품 <span class="required">*</span></label>
+            <textarea id="promotionContent" rows="4" placeholder="예: '클라우드 회계 서비스 머니북' - 자동 장부 기록, 세금 신고 지원, 월 9,900원부터. https://moneybook.example.com"></textarea>
+            <p class="form-help">홍보하고 싶은 서비스명, 주요 특징, URL 등을 입력하세요. 키워드와 자연스럽게 연결된 콘텐츠가 생성됩니다.</p>
+          </div>
+          <div class="form-group">
             <label for="additionalPrompt">추가 지시사항 (선택)</label>
             <textarea id="additionalPrompt" rows="3" placeholder="예: 초보자를 위한 가이드 형식으로 작성해주세요"></textarea>
+          </div>
+          <div class="form-group form-toggle">
+            <label class="toggle-label">
+              <span class="toggle-switch">
+                <input type="checkbox" id="includeImages" />
+                <span class="toggle-slider"></span>
+              </span>
+              <span>이미지 삽입 위치 추천</span>
+            </label>
+            <p class="form-help">활성화하면 본문 중간에 [이미지:프롬프트] 형식으로 이미지 삽입 위치와 생성 프롬프트를 추천합니다.</p>
           </div>
           <button class="btn btn-primary btn-generate" id="generateBtn" onclick="handleGenerate()">
             콘텐츠 생성

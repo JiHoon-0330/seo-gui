@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 pub struct Content {
     pub id: i64,
     pub keyword: String,
+    pub promotion: Option<String>,
     pub title: String,
     pub body: String,
     pub model: String,

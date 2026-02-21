@@ -19,6 +19,81 @@ struct ProgressEvent {
     status: String,
 }
 
+fn format_feedback_section(
+    feedbacks: &[(bool, Option<String>)],
+    negative_label: &str,
+    positive_label: &str,
+) -> String {
+    let mut text = String::new();
+
+    let negative_comments: Vec<&str> = feedbacks
+        .iter()
+        .filter(|(p, c)| !*p && c.as_ref().map_or(false, |s| !s.trim().is_empty()))
+        .filter_map(|(_, c)| c.as_deref())
+        .collect();
+
+    if !negative_comments.is_empty() {
+        text.push_str(&format!("\n{}:\n", negative_label));
+        for (i, comment) in negative_comments.iter().enumerate() {
+            text.push_str(&format!("  {}. {}\n", i + 1, comment));
+        }
+    }
+
+    let positive_comments: Vec<&str> = feedbacks
+        .iter()
+        .filter(|(p, c)| *p && c.as_ref().map_or(false, |s| !s.trim().is_empty()))
+        .filter_map(|(_, c)| c.as_deref())
+        .collect();
+
+    if !positive_comments.is_empty() {
+        text.push_str(&format!("\n{}:\n", positive_label));
+        for (i, comment) in positive_comments.iter().enumerate() {
+            text.push_str(&format!("  {}. {}\n", i + 1, comment));
+        }
+    }
+
+    text
+}
+
+fn format_feedback_context(
+    keyword_feedbacks: &[(bool, Option<String>)],
+    other_feedbacks: &[(bool, Option<String>)],
+) -> Option<String> {
+    if keyword_feedbacks.is_empty() && other_feedbacks.is_empty() {
+        return None;
+    }
+
+    let mut text = String::new();
+
+    if !keyword_feedbacks.is_empty() {
+        let positive = keyword_feedbacks.iter().filter(|(p, _)| *p).count();
+        let negative = keyword_feedbacks.iter().filter(|(p, _)| !*p).count();
+        text.push_str(&format!(
+            "이 키워드로 {}건의 피드백이 있습니다 (긍정 {}건, 부정 {}건).\n",
+            keyword_feedbacks.len(), positive, negative
+        ));
+        text.push_str(&format_feedback_section(
+            keyword_feedbacks,
+            "반드시 피해야 할 사항 (사용자가 불만을 표시한 점)",
+            "반드시 유지해야 할 사항 (사용자가 만족한 점)",
+        ));
+    }
+
+    if !other_feedbacks.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str("다른 키워드에서 받은 일반적인 피드백도 참고하세요 (강제 사항은 아닙니다):\n");
+        text.push_str(&format_feedback_section(
+            other_feedbacks,
+            "가급적 피하면 좋은 사항",
+            "참고할 만한 긍정적 사항",
+        ));
+    }
+
+    Some(text)
+}
+
 fn emit_progress(app: &tauri::AppHandle, stage: &str, message: &str, status: &str) {
     let _ = app.emit(
         "generation-progress",
@@ -35,7 +110,9 @@ async fn generate_content(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     keyword: String,
+    promotion_content: Option<String>,
     additional_prompt: Option<String>,
+    include_images: Option<bool>,
     model: Option<String>,
 ) -> Result<Content, String> {
     let api_key = state
@@ -100,21 +177,47 @@ async fn generate_content(
         }
     }
 
-    // Step 4: Generate content (streaming)
+    // Step 4: Check previous feedback
+    emit_progress(&app, "feedback", "이전 피드백을 확인하고 있습니다...", "running");
+    let keyword_feedbacks = state.db.get_feedback_for_keyword(&keyword, 10).unwrap_or_default();
+    let other_feedbacks = state.db.get_feedback_for_other_keywords(&keyword, 5).unwrap_or_default();
+    let feedback_context = if keyword_feedbacks.is_empty() && other_feedbacks.is_empty() {
+        emit_progress(&app, "feedback", "반영할 피드백 없음", "success");
+        None
+    } else {
+        let kw_count = keyword_feedbacks.len();
+        let other_count = other_feedbacks.len();
+        let ctx = format_feedback_context(&keyword_feedbacks, &other_feedbacks);
+        if ctx.is_some() {
+            let msg = match (kw_count > 0, other_count > 0) {
+                (true, true) => format!("키워드 피드백 {}건 + 일반 피드백 {}건 반영", kw_count, other_count),
+                (true, false) => format!("키워드 피드백 {}건 반영", kw_count),
+                (false, true) => format!("일반 피드백 {}건 참고", other_count),
+                _ => unreachable!(),
+            };
+            emit_progress(&app, "feedback", &msg, "success");
+        }
+        ctx
+    };
+
+    // Step 5: Generate content (streaming)
     emit_progress(&app, "generating", "SEO 콘텐츠를 생성하고 있습니다...", "running");
     let generated = gemini::generate_blog_content_stream(
         &app,
         &api_key,
         &keyword,
+        promotion_content.as_deref(),
         additional_prompt.as_deref(),
+        include_images.unwrap_or(false),
         &model_id,
         reference_analysis.as_deref(),
+        feedback_context.as_deref(),
     )
     .await?;
 
     let content = state
         .db
-        .insert_content(&keyword, &generated.title, &generated.body, &model_id)?;
+        .insert_content(&keyword, promotion_content.as_deref(), &generated.title, &generated.body, &model_id)?;
 
     emit_progress(&app, "generating", "콘텐츠 생성 완료", "success");
     emit_progress(&app, "done", "콘텐츠 생성이 완료되었습니다!", "success");

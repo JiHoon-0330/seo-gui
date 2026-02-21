@@ -21,11 +21,33 @@ pub const AVAILABLE_MODELS: &[(&str, &str)] = &[
     ("gemini-2.5-pro", "Gemini 2.5 Pro - 최고 품질, 느림"),
 ];
 
-fn build_seo_prompt(keyword: &str, additional_prompt: Option<&str>, reference_analysis: Option<&str>) -> String {
+fn build_seo_prompt(keyword: &str, promotion_content: Option<&str>, additional_prompt: Option<&str>, include_images: bool, reference_analysis: Option<&str>, feedback_context: Option<&str>) -> String {
     let mut prompt = format!(
         r#"당신은 SEO 전문 블로그 콘텐츠 작성자입니다. 다음 키워드를 기반으로 SEO에 최적화된 블로그 글을 작성해주세요.
 
-키워드: {keyword}
+키워드: {keyword}"#
+    );
+
+    if let Some(promotion) = promotion_content {
+        prompt.push_str(&format!(
+            r#"
+
+--- 홍보할 서비스/제품 정보 ---
+{promotion}
+---
+
+중요 지침 (홍보 콘텐츠 작성 규칙):
+- 위 서비스/제품을 키워드와 자연스럽게 연결하여 홍보하는 것이 이 글의 핵심 목적입니다
+- 글의 전반부에서는 키워드 관련 유익한 정보를 충분히 제공하여 독자의 신뢰를 확보하세요
+- 중반부 이후에 위 서비스/제품을 해결책이나 추천으로 자연스럽게 소개하세요
+- 노골적인 광고 톤을 피하고, 독자에게 실질적 가치를 제공하는 정보성 글 안에 자연스럽게 녹여내세요
+- 서비스/제품의 구체적인 장점이나 특징을 키워드 맥락에 맞게 언급하세요
+- 가능하다면 서비스 URL이나 이름을 본문에 1-2회 자연스럽게 포함하세요"#
+        ));
+    }
+
+    prompt.push_str(&format!(
+        r#"
 
 다음 SEO 규칙을 반드시 따라주세요:
 1. 제목(H1)에 키워드를 포함하세요
@@ -36,7 +58,23 @@ fn build_seo_prompt(keyword: &str, additional_prompt: Option<&str>, reference_an
 6. 최소 1500자 이상의 상세한 콘텐츠를 작성하세요
 7. 가독성을 위해 짧은 문단, 리스트, 소제목을 활용하세요
 8. 자연스럽고 유익한 톤으로 작성하세요"#
-    );
+    ));
+
+    if include_images {
+        prompt.push_str(r#"
+
+--- 이미지 삽입 지침 ---
+본문 중간중간에 적절한 위치에 이미지를 삽입할 곳을 추천해주세요.
+다음 형식을 사용하세요: [이미지:이미지 생성을 위한 상세한 프롬프트]
+
+규칙:
+- 글 전체에서 2~4개의 이미지를 추천하세요
+- 각 이미지 프롬프트는 AI 이미지 생성 도구에서 바로 사용할 수 있도록 구체적으로 작성하세요
+- 키워드와 해당 섹션 내용에 맞는 이미지를 추천하세요
+- 프롬프트는 한국어로 작성하세요
+- 예시: [이미지:깔끔한 사무실에서 노트북으로 디지털 마케팅 데이터를 분석하는 비즈니스맨, 밝은 조명, 모던한 인테리어]
+---"#);
+    }
 
     if let Some(analysis) = reference_analysis {
         prompt.push_str(&format!(
@@ -52,6 +90,17 @@ fn build_seo_prompt(keyword: &str, additional_prompt: Option<&str>, reference_an
 - 경쟁 페이지들이 공통으로 다루는 핵심 주제를 빠짐없이 포함하세요
 - 경쟁 페이지에서 부족한 부분을 보완하여 차별화하세요
 - 더 나은 제목과 구조로 작성하세요
+---"#
+        ));
+    }
+
+    if let Some(feedback) = feedback_context {
+        prompt.push_str(&format!(
+            r#"
+
+--- 사용자 피드백 반영 ---
+{feedback}
+위 피드백을 반드시 반영하여 콘텐츠 품질을 개선하세요.
 ---"#
         ));
     }
@@ -239,9 +288,12 @@ pub async fn generate_blog_content_stream(
     app: &tauri::AppHandle,
     api_key: &str,
     keyword: &str,
+    promotion_content: Option<&str>,
     additional_prompt: Option<&str>,
+    include_images: bool,
     model: &str,
     reference_analysis: Option<&str>,
+    feedback_context: Option<&str>,
 ) -> Result<GeneratedContent, String> {
     let valid = AVAILABLE_MODELS.iter().any(|(id, _)| *id == model);
     if !valid {
@@ -253,7 +305,7 @@ pub async fn generate_blog_content_stream(
         model, api_key
     );
 
-    let prompt = build_seo_prompt(keyword, additional_prompt, reference_analysis);
+    let prompt = build_seo_prompt(keyword, promotion_content, additional_prompt, include_images, reference_analysis, feedback_context);
 
     let body = json!({
         "contents": [{
